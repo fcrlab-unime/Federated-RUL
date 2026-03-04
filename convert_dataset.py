@@ -1,11 +1,11 @@
+import os
 import scipy.io
 import numpy as np
 import pandas as pd
-import os
 from scipy.integrate import trapezoid
 
 
-def nasa_cycle_features_from_mat(mat_path, csv_path=None):
+def nasa_sequence_to_csv(mat_path, csv_path=None):
 
     mat = scipy.io.loadmat(mat_path)
     raw_data = mat['data'][0][0][0][0]
@@ -19,7 +19,7 @@ def nasa_cycle_features_from_mat(mat_path, csv_path=None):
     # Segmentazione cicli
     # ===============================
     cycle_index = 0
-    df["cycle_index"] = 0
+    df["cycle"] = 0
     current_type = df.loc[0, "type"]
 
     for i in range(1, len(df)):
@@ -29,58 +29,74 @@ def nasa_cycle_features_from_mat(mat_path, csv_path=None):
             cycle_index += 1
             current_type = df.loc[i, "type"]
 
-        df.loc[i, "cycle_index"] = cycle_index
+        df.loc[i, "cycle"] = cycle_index
 
     results = []
-    discharge_capacities = []
+    discharge_count = 0
 
     # ===============================
-    # Estrazione feature
+    # Estrazione sequenze discharge
     # ===============================
-    for c in sorted(df["cycle_index"].unique()):
+    for c in sorted(df["cycle"].unique()):
 
-        cycle = df[df["cycle_index"] == c]
+        cycle = df[df["cycle"] == c]
 
-        # Solo discharge
         if cycle["type"].iloc[0] != "D":
             continue
+
+        discharge_count += 1
 
         voltage = np.hstack(cycle["voltage"].values)
         current = np.hstack(cycle["current"].values)
         temperature = np.hstack(cycle["temperature"].values)
         time = np.hstack(cycle["time"].values)
 
-        capacity_ah = trapezoid(current, time) / 3600
-        discharge_capacities.append(capacity_ah)
+        capacity = trapezoid(current, time) / 3600
 
         results.append({
-            "cycle_index": len(discharge_capacities),
-
-            # Feature coerenti con nomi originali
-            "discharge_duration_s": time[-1] - time[0],
-            "voltage_max_V": np.max(voltage),
-            "voltage_min_V": np.min(voltage),
-            "current_mean_A": np.mean(current),
-            "temperature_mean_C": np.mean(temperature),
-            "capacity_Ah": capacity_ah,
-
-            # Informazioni originali
-            "comment": cycle["comment"].iloc[0],
+            "cycle_index": discharge_count,
+            "discharge_duration_s": float(time[-1] - time[0]),
+            "min_voltage_V": np.min(voltage).item(),
+            "max_voltage_V": np.max(voltage).item(),
+            "min_current_A": np.min(np.abs(current)).item(),
+            "max_current_A": np.max(np.abs(current)).item(),
+            "mean_temperature_C": np.mean(temperature).item(),
+            "capacity_Ah": float(capacity),
             "battery_id": os.path.basename(mat_path).split(".")[0]
         })
-
-    # ===============================
-    # RUL coerente
-    # ===============================
 
     final_df = pd.DataFrame(results)
 
     if csv_path is None:
-        csv_path = os.path.splitext(mat_path)[0] + "_cycle_features.csv"
+        csv_path = os.path.splitext(mat_path)[0] + "_sequence_cycles.csv"
 
     final_df.to_csv(csv_path, index=False)
 
     print("Salvato in:", csv_path)
     return csv_path
 
-nasa_cycle_features_from_mat("/Users/francescorusso/Desktop/Federated RUL/NASA datasets/Battery_Uniform_Distribution_Charge_Discharge_DataSet_2Post/data/Matlab/RW11.mat")
+
+# ======================================================
+# FUNZIONE CHE CONVERTE TUTTI I .mat NEL TREE
+# ======================================================
+
+def convert_all_nasa_mat(root_dir):
+
+    for root, dirs, files in os.walk(root_dir):
+        for file in files:
+            if file.endswith(".mat"):
+
+                mat_path = os.path.join(root, file)
+                csv_path = os.path.splitext(mat_path)[0] + "_selected_cycles.csv"
+
+                if os.path.exists(csv_path):
+                    print(f"[SKIP] {csv_path} già esiste")
+                    continue
+
+                try:
+                    print(f"[PROCESS] {mat_path}")
+                    nasa_sequence_to_csv(mat_path, csv_path)
+                except Exception as e:
+                    print(f"[ERROR] {mat_path} -> {e}")
+                    
+convert_all_nasa_mat("NASA datasets")

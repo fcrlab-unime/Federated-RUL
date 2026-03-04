@@ -1,0 +1,68 @@
+=== RIEPILOGO CICLI CSV ===
+
+NASA datasets/RW_Skewed_High_Room_Temp_DataSet_2Post/data/Matlab/RW18_selected_cycles.csv → 1223 cicli
+NASA datasets/RW_Skewed_High_Room_Temp_DataSet_2Post/data/Matlab/RW19_selected_cycles.csv → 1253 cicli
+NASA datasets/RW_Skewed_High_Room_Temp_DataSet_2Post/data/Matlab/RW17_selected_cycles.csv → 1290 cicli
+NASA datasets/RW_Skewed_High_Room_Temp_DataSet_2Post/data/Matlab/RW20_selected_cycles.csv → 1412 cicli
+NASA datasets/RW_Skewed_Low_40C_DataSet_2Post/data/Matlab/RW24_selected_cycles.csv → 542 cicli
+NASA datasets/RW_Skewed_Low_40C_DataSet_2Post/data/Matlab/RW22_selected_cycles.csv → 515 cicli
+NASA datasets/RW_Skewed_Low_40C_DataSet_2Post/data/Matlab/RW23_selected_cycles.csv → 522 cicli
+NASA datasets/RW_Skewed_Low_40C_DataSet_2Post/data/Matlab/RW21_selected_cycles.csv → 534 cicli
+NASA datasets/Battery_Uniform_Distribution_Variable_Charge_Room_Temp_DataSet_2Post/data/Matlab/RW8_selected_cycles.csv → 1225 cicli
+NASA datasets/Battery_Uniform_Distribution_Variable_Charge_Room_Temp_DataSet_2Post/data/Matlab/RW1_selected_cycles.csv → 1188 cicli
+NASA datasets/Battery_Uniform_Distribution_Variable_Charge_Room_Temp_DataSet_2Post/data/Matlab/RW2_selected_cycles.csv → 1247 cicli
+NASA datasets/Battery_Uniform_Distribution_Variable_Charge_Room_Temp_DataSet_2Post/data/Matlab/RW7_selected_cycles.csv → 1224 cicli
+NASA datasets/Battery_Uniform_Distribution_Discharge_Room_Temp_DataSet_2Post/data/Matlab/RW3_selected_cycles.csv → 868 cicli
+NASA datasets/Battery_Uniform_Distribution_Discharge_Room_Temp_DataSet_2Post/data/Matlab/RW4_selected_cycles.csv → 768 cicli
+NASA datasets/Battery_Uniform_Distribution_Discharge_Room_Temp_DataSet_2Post/data/Matlab/RW5_selected_cycles.csv → 787 cicli
+NASA datasets/Battery_Uniform_Distribution_Discharge_Room_Temp_DataSet_2Post/data/Matlab/RW6_selected_cycles.csv → 431 cicli
+NASA datasets/RW_Skewed_High_40C_DataSet_2Post/data/Matlab/RW27_selected_cycles.csv → 617 cicli
+NASA datasets/RW_Skewed_High_40C_DataSet_2Post/data/Matlab/RW26_selected_cycles.csv → 678 cicli
+NASA datasets/RW_Skewed_High_40C_DataSet_2Post/data/Matlab/RW25_selected_cycles.csv → 626 cicli
+NASA datasets/RW_Skewed_High_40C_DataSet_2Post/data/Matlab/RW28_selected_cycles.csv → 623 cicli
+NASA datasets/RW_Skewed_Low_Room_Temp_DataSet_2Post/data/Matlab/RW13_selected_cycles.csv → 1129 cicli
+NASA datasets/RW_Skewed_Low_Room_Temp_DataSet_2Post/data/Matlab/RW14_selected_cycles.csv → 1143 cicli
+NASA datasets/RW_Skewed_Low_Room_Temp_DataSet_2Post/data/Matlab/RW15_selected_cycles.csv → 1148 cicli
+NASA datasets/RW_Skewed_Low_Room_Temp_DataSet_2Post/data/Matlab/RW16_selected_cycles.csv → 916 cicli
+NASA datasets/Battery_Uniform_Distribution_Charge_Discharge_DataSet_2Post/data/Matlab/RW9_selected_cycles.csv → 14062 cicli
+NASA datasets/Battery_Uniform_Distribution_Charge_Discharge_DataSet_2Post/data/Matlab/RW11_selected_cycles.csv → 13660 cicli
+NASA datasets/Battery_Uniform_Distribution_Charge_Discharge_DataSet_2Post/data/Matlab/RW10_selected_cycles.csv → 13772 cicli
+NASA datasets/Battery_Uniform_Distribution_Charge_Discharge_DataSet_2Post/data/Matlab/RW12_selected_cycles.csv → 13720 cicli
+NASA datasets 2/5. BatteryAgingARC_49_50_51_52/B0050_selected_features.csv → 25 cicli
+NASA datasets 2/5. BatteryAgingARC_49_50_51_52/B0052_selected_features.csv → 25 cicli
+NASA datasets 2/5. BatteryAgingARC_49_50_51_52/B0051_selected_features.csv → 25 cicli
+NASA datasets 2/5. BatteryAgingARC_49_50_51_52/B0049_selected_features.csv → 25 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0036_selected_features.csv → 197 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0028_selected_features.csv → 28 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0034_selected_features.csv → 197 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0044_selected_features.csv → 112 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0042_selected_features.csv → 112 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0032_selected_features.csv → 40 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0040_selected_features.csv → 47 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0038_selected_features.csv → 47 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0030_selected_features.csv → 40 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0026_selected_features.csv → 28 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0029_selected_features.csv → 40 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0025_selected_features.csv → 28 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0033_selected_features.csv → 197 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0043_selected_features.csv → 112 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0027_selected_features.csv → 28 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0031_selected_features.csv → 40 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0039_selected_features.csv → 47 cicli
+NASA datasets 2/3. BatteryAgingARC_25-44/B0041_selected_features.csv → 67 cicli
+NASA datasets 2/4. BatteryAgingARC_45_46_47_48/B0046_selected_features.csv → 72 cicli
+NASA datasets 2/4. BatteryAgingARC_45_46_47_48/B0048_selected_features.csv → 72 cicli
+NASA datasets 2/4. BatteryAgingARC_45_46_47_48/B0047_selected_features.csv → 72 cicli
+NASA datasets 2/4. BatteryAgingARC_45_46_47_48/B0045_selected_features.csv → 72 cicli
+NASA datasets 2/2. BatteryAgingARC_25_26_27_28_P1/B0028_selected_features.csv → 28 cicli
+NASA datasets 2/2. BatteryAgingARC_25_26_27_28_P1/B0026_selected_features.csv → 28 cicli
+NASA datasets 2/2. BatteryAgingARC_25_26_27_28_P1/B0025_selected_features.csv → 28 cicli
+NASA datasets 2/2. BatteryAgingARC_25_26_27_28_P1/B0027_selected_features.csv → 28 cicli
+NASA datasets 2/6. BatteryAgingARC_53_54_55_56/B0054_selected_features.csv → 103 cicli
+NASA datasets 2/6. BatteryAgingARC_53_54_55_56/B0056_selected_features.csv → 102 cicli
+NASA datasets 2/6. BatteryAgingARC_53_54_55_56/B0053_selected_features.csv → 56 cicli
+NASA datasets 2/6. BatteryAgingARC_53_54_55_56/B0055_selected_features.csv → 102 cicli
+NASA datasets 2/1. BatteryAgingARC-FY08Q4/B0018_selected_features.csv → 132 cicli
+NASA datasets 2/1. BatteryAgingARC-FY08Q4/B0006_selected_features.csv → 168 cicli
+NASA datasets 2/1. BatteryAgingARC-FY08Q4/B0005_selected_features.csv → 168 cicli
+NASA datasets 2/1. BatteryAgingARC-FY08Q4/B0007_selected_features.csv → 168 cicli

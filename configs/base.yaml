@@ -1,0 +1,38 @@
+# ─── Experiment identity ──────────────────────────────────────────────────────
+experiment_name: "baseline"
+
+# ─── Federation ───────────────────────────────────────────────────────────────
+num_clients: 3
+num_rounds: 100
+fraction_fit: 1.0
+fraction_evaluate: 1.0
+
+# ─── FedProx ──────────────────────────────────────────────────────────────────
+mu: 0.01                 # proximal term weight  (0.0 = plain FedAvg)
+
+# ─── Dirichlet partitioning ───────────────────────────────────────────────────
+alpha: 0.5               # heterogeneity: low → non-IID, high → IID
+min_partition_size: 30
+
+# ─── Local training ───────────────────────────────────────────────────────────
+epochs: 5
+batch_size: 16
+learning_rate: 0.001
+weight_decay: 0.0001
+grad_clip: 1.0
+
+# ─── Sequences ────────────────────────────────────────────────────────────────
+n_past: 10
+m_future: 5
+
+# ─── Model ────────────────────────────────────────────────────────────────────
+hidden_size: 64
+num_layers: 2
+dropout: 0.2
+
+# ─── Data paths ───────────────────────────────────────────────────────────────
+base_rw:  "NASA datasets"
+base_arc: "NASA datasets 2"
+
+# ─── Output ───────────────────────────────────────────────────────────────────
+results_dir: "results"
