@@ -1,16 +1,21 @@
 """
 run.py  –  Run a single federated experiment from a YAML config.
 
-Usage
------
+Usage:
   python run.py --config configs/base.yaml
   python run.py --config configs/base.yaml --override mu=0.1 alpha=0.1
 
-Output
-------
+Output:
   results/<experiment_name>/global_metrics.csv
   results/<experiment_name>/client_metrics.csv
   results/<experiment_name>/config.yaml
+
+Fix vs previous version
+-----------------------
+* partition_dfs pre-loaded before Ray starts: DirichletPartitioner is NOT
+  Ray-serialisable and was causing the simulation crash.
+* client_resources passed explicitly to start_simulation.
+* num_cpus_per_client added to base.yaml (default 1).
 """
 from __future__ import annotations
 import argparse, copy, os, shutil
@@ -28,6 +33,16 @@ from data     import (get_all_csv_paths, build_global_hf_dataset,
                       build_partitioner, log_partition_summary, CapacityDataset)
 from model    import build_model
 from strategy import SaveMetricsStrategy
+
+
+def set_seed(seed: int) -> None:
+    import random
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark     = False
 
 
 # ── FedProx client ────────────────────────────────────────────────────────────
@@ -65,16 +80,19 @@ class FedProxClient(fl.client.NumPyClient):
                 X, y = X.to(self.device), y.to(self.device)
                 self.optimizer.zero_grad()
                 task_loss = self.criterion(self.model(X), y)
-                prox = sum(
-                    (w - wg).norm(2) ** 2
-                    for w, wg in zip(
-                        self.model.parameters(), global_model.parameters()
+                # mu=0 -> FedAvg; mu>0 -> FedProx
+                if self.cfg["mu"] > 0:
+                    prox = sum(
+                        (w - wg).norm(2) ** 2
+                        for w, wg in zip(
+                            self.model.parameters(), global_model.parameters()
+                        )
                     )
-                )
-                (task_loss + (self.cfg["mu"] / 2) * prox).backward()
-                nn.utils.clip_grad_norm_(
-                    self.model.parameters(), self.cfg["grad_clip"]
-                )
+                    loss = task_loss + (self.cfg["mu"] / 2) * prox
+                else:
+                    loss = task_loss
+                loss.backward()
+                nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg["grad_clip"])
                 self.optimizer.step()
         return self.get_parameters(config), len(self.trainloader.dataset), {}
 
@@ -94,6 +112,8 @@ class FedProxClient(fl.client.NumPyClient):
         return mse, len(targets), {"rmse": rmse, "mae": mae}
 
 
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
 def load_config(path: str) -> dict:
     with open(path) as f:
         return yaml.safe_load(f)
@@ -111,10 +131,15 @@ def apply_overrides(cfg: dict, overrides: list) -> dict:
     return cfg
 
 
-def make_client_fn(partitioner, cfg: dict, device):
+def make_client_fn(partition_dfs: dict, cfg: dict, device):
+    """
+    Riceve {cid: DataFrame} già caricato in memoria (non il partitioner).
+    Il DirichletPartitioner non è serializzabile da Ray: passarlo nella
+    closure causa il crash della simulazione.
+    """
     def client_fn(context: Context):
         cid = int(context.node_config["partition-id"])
-        df  = partitioner.load_partition(cid).to_pandas()
+        df  = partition_dfs[cid]
         m   = build_model(cfg, device)
         tr  = CapacityDataset(df, cfg["n_past"], cfg["m_future"], split="train")
         te  = CapacityDataset(df, cfg["n_past"], cfg["m_future"], split="test",
@@ -129,7 +154,8 @@ def make_client_fn(partitioner, cfg: dict, device):
 
 
 def run(cfg: dict) -> SaveMetricsStrategy:
-    """Core simulation function, also importable by sweep.py."""
+    """Core simulation — importabile da sweep.py."""
+    set_seed(cfg.get("seed", 42))
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"\n{'='*60}\n  Experiment : {cfg['experiment_name']}")
     print(f"  mu={cfg['mu']} | alpha={cfg['alpha']} | rounds={cfg['num_rounds']}")
@@ -141,19 +167,32 @@ def run(cfg: dict) -> SaveMetricsStrategy:
         hf_global, cfg["num_clients"], cfg["alpha"], cfg["min_partition_size"]
     )
     log_partition_summary(partitioner, cfg["num_clients"])
+
+    # Pre-carica tutti i DataFrame prima di avviare Ray.
+    # La closure passata a start_simulation deve contenere solo oggetti
+    # serializzabili: dict di DataFrame lo sono, il partitioner no.
+    partition_dfs = {
+        cid: partitioner.load_partition(cid).to_pandas()
+        for cid in range(cfg["num_clients"])
+    }
+
     strategy = SaveMetricsStrategy(cfg["fraction_fit"], cfg["fraction_evaluate"])
 
     fl.simulation.start_simulation(
-        client_fn=make_client_fn(partitioner, cfg, device),
+        client_fn=make_client_fn(partition_dfs, cfg, device),
         num_clients=cfg["num_clients"],
         config=fl.server.ServerConfig(num_rounds=cfg["num_rounds"]),
         strategy=strategy,
+        client_resources={
+            "num_cpus": cfg.get("num_cpus_per_client", 1),
+            "num_gpus": 0.0,
+        },
         ray_init_args={"include_dashboard": False, "ignore_reinit_error": True},
     )
     return strategy
 
 
-def save_results(strategy: SaveMetricsStrategy, cfg: dict, config_path=None) -> str:
+def save_results(strategy, cfg: dict, config_path=None) -> str:
     out = os.path.join(cfg["results_dir"], cfg["experiment_name"])
     os.makedirs(out, exist_ok=True)
     pd.DataFrame(strategy.global_history).to_csv(f"{out}/global_metrics.csv", index=False)

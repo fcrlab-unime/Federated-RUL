@@ -6,61 +6,53 @@ from scipy.integrate import trapezoid
 
 
 def nasa_ames_discharge_cycle_features(mat_path, csv_path=None):
-
     mat = scipy.io.loadmat(mat_path, squeeze_me=True, struct_as_record=False)
 
     valid_keys = [k for k in mat.keys() if not k.startswith("__")]
-    battery = mat[valid_keys[-1]]
+    if len(valid_keys) != 1:
+        raise ValueError(f"Struttura inattesa: chiavi = {valid_keys}")
+    battery = mat[valid_keys[0]]
 
-    # sicurezza: verifica struttura Ames
     if not hasattr(battery, "cycle"):
         raise ValueError("Non è un file NASA Ames compatibile")
 
     results = []
-    discharge_capacities = []
 
     for cycle in battery.cycle:
-
-        if cycle.type.lower() != "discharge":
+        cycle_type = str(cycle.type).strip().lower()
+        if cycle_type != "discharge":
             continue
 
-        data = cycle.data
-
-        voltage = np.array(data.Voltage_measured).flatten()
-        current = np.array(data.Current_measured).flatten()
+        data        = cycle.data
+        voltage     = np.array(data.Voltage_measured).flatten()
+        current     = np.array(data.Current_measured).flatten()
         temperature = np.array(data.Temperature_measured).flatten()
-        time = np.array(data.Time).flatten()
+        time        = np.array(data.Time).flatten()
 
-        mask = voltage >= 2.7
-        capacity_calculated = -trapezoid(current[mask], time[mask]) / 3600
-
-        discharge_capacities.append(capacity_calculated)
+        # ── usa la capacità dichiarata dal dataset, non integrazione numerica ──
+        capacity = float(np.array(data.Capacity).flatten()[0])
 
         results.append({
-            "cycle_index": len(discharge_capacities),
+            "cycle_index":          len(results) + 1,
             "discharge_duration_s": float(time[-1] - time[0]),
-            "min_voltage_V": np.min(voltage).item(),
-            "max_voltage_V": np.max(voltage).item(),
-            "min_current_A": np.min(np.abs(current)).item(),
-            "max_current_A": np.max(np.abs(current)).item(),
-            "mean_temperature_C": np.mean(temperature).item(),
-            "capacity_Ah": float(capacity_calculated),
-            "battery_id": os.path.basename(mat_path).split(".")[0]
+            "min_voltage_V":        float(np.min(voltage)),
+            "max_voltage_V":        float(np.max(voltage)),
+            "min_current_A":        float(np.min(np.abs(current))),
+            "max_current_A":        float(np.max(np.abs(current))),
+            "mean_temperature_C":   float(np.mean(temperature)),
+            "capacity_Ah":          float(capacity),
+            "battery_id":           os.path.basename(mat_path).split(".")[0],
         })
 
-    if len(results) == 0:
+    if not results:
         raise ValueError("Nessun ciclo di discharge trovato")
 
     final_df = pd.DataFrame(results)
-
     if csv_path is None:
         csv_path = os.path.splitext(mat_path)[0] + "_selected_features.csv"
-
     final_df.to_csv(csv_path, index=False)
-
-    print("Salvato in:", csv_path)
+    print(f"  Salvato: {csv_path}  ({len(final_df)} cicli)")
     return csv_path
-
 
 # ======================================================
 # CONVERSIONE MASSIVA NASA AMES

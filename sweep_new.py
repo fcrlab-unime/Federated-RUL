@@ -39,9 +39,19 @@ from model import build_model
 # ─────────────────────────────────────────────────────────────────────────────
 
 EXPERIMENTS = [
-    {"experiment_name": "fedavg_e5",  "mu": 0.0,  "epochs": 5},
-    {"experiment_name": "fedprox_e5", "mu": 0.01, "epochs": 5},
-    {"experiment_name": "fedavg_e1",  "mu": 0.0,  "epochs": 1},
+    # ── FedAvg E=5 ────────────────────────────────────────────────────────────
+    {"experiment_name": "fedavg_e5_alpha1.0",  "mu": 0.0,  "epochs": 5, "alpha": 1.0},
+    {"experiment_name": "fedavg_e5_alpha0.3",  "mu": 0.0,  "epochs": 5, "alpha": 0.3},
+    {"experiment_name": "fedavg_e5_alpha0.1",  "mu": 0.0,  "epochs": 5, "alpha": 0.1},
+    # ── FedProx E=5 ───────────────────────────────────────────────────────────
+    {"experiment_name": "fedprox_e5_alpha1.0", "mu": 0.01, "epochs": 5, "alpha": 1.0},
+    {"experiment_name": "fedprox_e5_alpha0.3", "mu": 0.01, "epochs": 5, "alpha": 0.3},
+    {"experiment_name": "fedprox_e5_alpha0.1", "mu": 0.01, "epochs": 5, "alpha": 0.1},
+    # ── FedAvg E=1 ────────────────────────────────────────────────────────────
+    {"experiment_name": "fedavg_e1_alpha1.0",  "mu": 0.0,  "epochs": 1, "alpha": 1.0},
+    {"experiment_name": "fedavg_e1_alpha0.3",  "mu": 0.0,  "epochs": 1, "alpha": 0.3},
+    {"experiment_name": "fedavg_e1_alpha0.1",  "mu": 0.0,  "epochs": 1, "alpha": 0.1},
+    # ── Standalone (no federation, alpha non rilevante) ───────────────────────
     {"experiment_name": "standalone", "_mode": "standalone"},
 ]
 
