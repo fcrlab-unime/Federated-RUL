@@ -72,8 +72,6 @@ Il partizionamento è gestito da `build_partitioner()` in `data.py` tramite `Dir
 | 0.3 | RW (dominanza room-temp) | RW (dominanza 40°C) | ARC (fisso) |
 | 0.1 | RW (quasi solo room-temp) | RW (quasi solo 40°C) | ARC (fisso) |
 
-> **Nota `self_balancing`**: con `self_balancing=True` (default attuale), Flower bilancia i totali per partizione indipendentemente da alpha, riducendo l'effetto di quantity imbalance. Con `self_balancing=False`, alpha controlla sia la distribuzione delle classi che la quantità di dati.
-
 ---
 
 ## Modello
