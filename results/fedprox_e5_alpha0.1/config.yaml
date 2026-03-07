@@ -1,0 +1,22 @@
+alpha: 0.1
+base_arc: NASA datasets 2
+base_rw: NASA datasets
+batch_size: 16
+dropout: 0.2
+epochs: 5
+experiment_name: fedprox_e5_alpha0.1
+fraction_evaluate: 1.0
+fraction_fit: 0.6
+grad_clip: 1.0
+hidden_size: 64
+learning_rate: 0.001
+m_future: 5
+min_partition_size: 1
+mu: 0.01
+n_past: 10
+num_clients: 3
+num_layers: 2
+num_rounds: 100
+results_dir: results
+seed: 42
+weight_decay: 0.0001

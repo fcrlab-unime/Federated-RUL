@@ -44,9 +44,6 @@ def set_seed(seed: int) -> None:
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark     = False
 
-
-# ── FedProx client ────────────────────────────────────────────────────────────
-
 class FedProxClient(fl.client.NumPyClient):
     def __init__(self, model, trainloader, testloader, cfg, device):
         self.model       = model
@@ -111,9 +108,6 @@ class FedProxClient(fl.client.NumPyClient):
         mae  = float(mean_absolute_error(targets, preds))
         return mse, len(targets), {"rmse": rmse, "mae": mae}
 
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
 def load_config(path: str) -> dict:
     with open(path) as f:
         return yaml.safe_load(f)
@@ -154,26 +148,22 @@ def make_client_fn(partition_dfs: dict, cfg: dict, device):
 
 
 def run(cfg: dict) -> SaveMetricsStrategy:
-    """Core simulation — importabile da sweep.py."""
     set_seed(cfg.get("seed", 42))
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = torch.device("cpu")
     print(f"\n{'='*60}\n  Experiment : {cfg['experiment_name']}")
     print(f"  mu={cfg['mu']} | alpha={cfg['alpha']} | rounds={cfg['num_rounds']}")
     print(f"{'='*60}")
 
     csv_paths   = get_all_csv_paths(cfg["base_rw"], cfg["base_arc"])
     hf_global   = build_global_hf_dataset(csv_paths)
-    partitioner = build_partitioner(
-        hf_global, cfg["num_clients"], cfg["alpha"], cfg["min_partition_size"]
+    partitions = build_partitioner(
+        hf_global, cfg["num_clients"], cfg["alpha"], cfg.get("min_partition_size", 1)
     )
-    log_partition_summary(partitioner, cfg["num_clients"])
+    log_partition_summary(partitions, cfg["num_clients"])
 
-    # Pre-carica tutti i DataFrame prima di avviare Ray.
-    # La closure passata a start_simulation deve contenere solo oggetti
-    # serializzabili: dict di DataFrame lo sono, il partitioner no.
     partition_dfs = {
-        cid: partitioner.load_partition(cid).to_pandas()
-        for cid in range(cfg["num_clients"])
+        cid: part.to_pandas()
+        for cid, part in partitions.items()
     }
 
     strategy = SaveMetricsStrategy(cfg["fraction_fit"], cfg["fraction_evaluate"])

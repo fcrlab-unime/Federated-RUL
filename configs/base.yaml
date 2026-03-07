@@ -11,10 +11,10 @@ fraction_fit: 1.0
 fraction_evaluate: 1.0
 
 # ─── FedProx ──────────────────────────────────────────────────────────────────
-mu: 0.01                 # proximal term weight  (0.0 = plain FedAvg)
+mu: 0.01                 
 
 # ─── Dirichlet partitioning ───────────────────────────────────────────────────
-alpha: 0.5               # heterogeneity: low → non-IID, high → IID
+alpha: 0.5
 min_partition_size: 30
 
 # ─── Local training ───────────────────────────────────────────────────────────

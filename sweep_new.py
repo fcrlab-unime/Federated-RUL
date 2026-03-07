@@ -51,105 +51,8 @@ EXPERIMENTS = [
     {"experiment_name": "fedavg_e1_alpha1.0",  "mu": 0.0,  "epochs": 1, "alpha": 1.0},
     {"experiment_name": "fedavg_e1_alpha0.3",  "mu": 0.0,  "epochs": 1, "alpha": 0.3},
     {"experiment_name": "fedavg_e1_alpha0.1",  "mu": 0.0,  "epochs": 1, "alpha": 0.1},
-    # ── Standalone (no federation, alpha non rilevante) ───────────────────────
-    {"experiment_name": "standalone", "_mode": "standalone"},
 ]
 
-
-# ─────────────────────────────────────────────────────────────────────────────
-#  Standalone (no-federation) training
-# ─────────────────────────────────────────────────────────────────────────────
-
-def run_standalone(cfg: dict):
-    """
-    Train one model per client independently (no parameter sharing).
-    Equivalent to each hospital using only its own data.
-    Returns an object whose .global_history / .client_history mirrors
-    SaveMetricsStrategy so save_results() works unchanged.
-    """
-    device       = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    total_epochs = cfg["num_rounds"] * cfg["epochs"]
-
-    print(f"\n{'='*60}\n  Experiment : standalone (no federation)")
-    print(f"  local_epochs={total_epochs} per client | device={device}")
-    print(f"{'='*60}")
-
-    csv_paths   = get_all_csv_paths(cfg["base_rw"], cfg["base_arc"])
-    hf_global   = build_global_hf_dataset(csv_paths)
-    partitioner = build_partitioner(
-        hf_global, cfg["num_clients"], cfg["alpha"], cfg["min_partition_size"]
-    )
-
-    client_results = []
-
-    for cid in range(cfg["num_clients"]):
-        print(f"\n  --- Client {cid} ---")
-        df    = partitioner.load_partition(cid).to_pandas()
-        model = build_model(cfg, device)
-
-        train_ds = CapacityDataset(df, cfg["n_past"], cfg["m_future"], split="train")
-        test_ds  = CapacityDataset(df, cfg["n_past"], cfg["m_future"], split="test",
-                                   norm_min=train_ds.min, norm_max=train_ds.max)
-
-        if len(train_ds) == 0 or len(test_ds) == 0:
-            print(f"  Client {cid}: not enough data, skipping"); continue
-
-        trainloader = DataLoader(train_ds, batch_size=cfg["batch_size"],
-                                 shuffle=True, drop_last=True)
-        testloader  = DataLoader(test_ds,  batch_size=cfg["batch_size"], shuffle=False)
-
-        criterion = torch.nn.HuberLoss(delta=0.5)
-        optimizer = torch.optim.Adam(model.parameters(),
-                                     lr=cfg["learning_rate"],
-                                     weight_decay=cfg["weight_decay"])
-
-        model.train()
-        log_every = max(1, total_epochs // 4)
-        for ep in range(total_epochs):
-            for X, y in trainloader:
-                X, y = X.to(device), y.to(device)
-                optimizer.zero_grad()
-                criterion(model(X), y).backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), cfg["grad_clip"])
-                optimizer.step()
-            if (ep + 1) % log_every == 0:
-                print(f"    epoch {ep+1}/{total_epochs}")
-
-        model.eval()
-        preds, targets = [], []
-        with torch.no_grad():
-            for X, y in testloader:
-                preds.append(model(X.to(device)).cpu().numpy())
-                targets.append(y.numpy())
-        preds, targets = np.concatenate(preds), np.concatenate(targets)
-        mse  = float(mean_squared_error(targets, preds))
-        rmse = float(np.sqrt(mse))
-        mae  = float(mean_absolute_error(targets, preds))
-        print(f"  Client {cid} | MSE={mse:.6f} | RMSE={rmse:.6f} | MAE={mae:.6f}")
-        client_results.append({"client_id": cid, "mse": mse, "rmse": rmse,
-                                "mae": mae, "num_samples": len(test_ds)})
-
-    if not client_results:
-        raise RuntimeError("No clients produced results in standalone mode.")
-
-    # Weighted average (mirrors FL global aggregation)
-    total    = sum(r["num_samples"] for r in client_results)
-    avg_mse  = sum(r["mse"]  * r["num_samples"] / total for r in client_results)
-    avg_rmse = sum(r["rmse"] * r["num_samples"] / total for r in client_results)
-    avg_mae  = sum(r["mae"]  * r["num_samples"] / total for r in client_results)
-    print(f"\n  STANDALONE GLOBAL | MSE={avg_mse:.6f} | RMSE={avg_rmse:.6f} | MAE={avg_mae:.6f}")
-
-    class _FakeStrategy:
-        pass
-    s = _FakeStrategy()
-    s.global_history = {"round": [1], "mse": [avg_mse], "rmse": [avg_rmse], "mae": [avg_mae]}
-    s.client_history = [{"round": 1, **r} for r in client_results]
-    return s
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-#  Helpers
-# ─────────────────────────────────────────────────────────────────────────────
 
 def already_done(cfg: dict) -> bool:
     p = os.path.join(cfg["results_dir"], cfg["experiment_name"], "global_metrics.csv")
@@ -163,10 +66,6 @@ def last_metrics(gm: pd.DataFrame) -> dict:
     return {"final_mse": row.get("mse"), "final_rmse": row.get("rmse"),
             "final_mae": row.get("mae"), "rounds_run": len(gm)}
 
-
-# ─────────────────────────────────────────────────────────────────────────────
-#  Main sweep loop
-# ─────────────────────────────────────────────────────────────────────────────
 
 def run_sweep(base_cfg: dict, experiments: list,
               dry_run=False, resume=False, only=None):
@@ -186,7 +85,7 @@ def run_sweep(base_cfg: dict, experiments: list,
         cfg  = copy.deepcopy(base_cfg)
         mode = exp_def.pop("_mode", "fl")
         cfg.update(exp_def)
-        exp_def["_mode"] = mode    # restore so EXPERIMENTS dict stays intact
+        exp_def["_mode"] = mode 
         name = cfg["experiment_name"]
 
         print(f"[{idx}/{len(exps)}] {name}  (mode={mode})")
@@ -203,7 +102,7 @@ def run_sweep(base_cfg: dict, experiments: list,
 
         t0 = time.time()
         try:
-            strategy = run_standalone(cfg) if mode == "standalone" else run(cfg)
+            strategy = run(cfg)
             save_results(strategy, cfg)
             gm = pd.DataFrame(strategy.global_history)
             rows.append({"experiment": name, **last_metrics(gm),
@@ -224,10 +123,6 @@ def run_sweep(base_cfg: dict, experiments: list,
         return summary
     return pd.DataFrame()
 
-
-# ─────────────────────────────────────────────────────────────────────────────
-#  CLI
-# ─────────────────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Run FL comparison experiments")
