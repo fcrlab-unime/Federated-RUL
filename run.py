@@ -1,21 +1,9 @@
 """
-run.py  –  Run a single federated experiment from a YAML config.
+run.py  –  Single federated experiment from a YAML config.
 
 Usage:
   python run.py --config configs/base.yaml
-  python run.py --config configs/base.yaml --override mu=0.1 alpha=0.1
-
-Output:
-  results/<experiment_name>/global_metrics.csv
-  results/<experiment_name>/client_metrics.csv
-  results/<experiment_name>/config.yaml
-
-Fix vs previous version
------------------------
-* partition_dfs pre-loaded before Ray starts: DirichletPartitioner is NOT
-  Ray-serialisable and was causing the simulation crash.
-* client_resources passed explicitly to start_simulation.
-* num_cpus_per_client added to base.yaml (default 1).
+  python run.py --config configs/base.yaml --override mu=0.01 alpha=0.1
 """
 from __future__ import annotations
 import argparse, copy, os, shutil
@@ -44,15 +32,13 @@ def set_seed(seed: int) -> None:
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark     = False
 
+
 class FedProxClient(fl.client.NumPyClient):
     def __init__(self, model, trainloader, testloader, cfg, device):
-        self.model       = model
-        self.trainloader = trainloader
-        self.testloader  = testloader
-        self.cfg         = cfg
-        self.device      = device
-        self.criterion   = nn.HuberLoss(delta=0.5)
-        self.optimizer   = torch.optim.Adam(
+        self.model, self.trainloader, self.testloader = model, trainloader, testloader
+        self.cfg, self.device = cfg, device
+        self.criterion = nn.HuberLoss(delta=0.5)
+        self.optimizer = torch.optim.Adam(
             model.parameters(),
             lr=cfg["learning_rate"],
             weight_decay=cfg["weight_decay"],
@@ -77,13 +63,11 @@ class FedProxClient(fl.client.NumPyClient):
                 X, y = X.to(self.device), y.to(self.device)
                 self.optimizer.zero_grad()
                 task_loss = self.criterion(self.model(X), y)
-                # mu=0 -> FedAvg; mu>0 -> FedProx
                 if self.cfg["mu"] > 0:
                     prox = sum(
                         (w - wg).norm(2) ** 2
-                        for w, wg in zip(
-                            self.model.parameters(), global_model.parameters()
-                        )
+                        for w, wg in zip(self.model.parameters(),
+                                         global_model.parameters())
                     )
                     loss = task_loss + (self.cfg["mu"] / 2) * prox
                 else:
@@ -108,6 +92,7 @@ class FedProxClient(fl.client.NumPyClient):
         mae  = float(mean_absolute_error(targets, preds))
         return mse, len(targets), {"rmse": rmse, "mae": mae}
 
+
 def load_config(path: str) -> dict:
     with open(path) as f:
         return yaml.safe_load(f)
@@ -125,22 +110,20 @@ def apply_overrides(cfg: dict, overrides: list) -> dict:
     return cfg
 
 
-def make_client_fn(partition_dfs: dict, cfg: dict, device):
-    """
-    Riceve {cid: DataFrame} già caricato in memoria (non il partitioner).
-    Il DirichletPartitioner non è serializzabile da Ray: passarlo nella
-    closure causa il crash della simulazione.
-    """
+def make_client_fn(partition_dfs: dict, cfg: dict):
     def client_fn(context: Context):
-        cid = int(context.node_config["partition-id"])
-        df  = partition_dfs[cid]
-        m   = build_model(cfg, device)
-        tr  = CapacityDataset(df, cfg["n_past"], cfg["m_future"], split="train")
-        te  = CapacityDataset(df, cfg["n_past"], cfg["m_future"], split="test",
-                              norm_min=tr.min, norm_max=tr.max)
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        cid    = int(context.node_config["partition-id"])
+        df     = partition_dfs[cid]
+        m      = build_model(cfg, device)
+
+        tr = CapacityDataset(df, cfg["n_past"], cfg["m_future"], split="train")
+        te = CapacityDataset(df, cfg["n_past"], cfg["m_future"], split="test",
+                             norm_params=tr.norm_params)
+
         return FedProxClient(
             m,
-            DataLoader(tr, batch_size=cfg["batch_size"], shuffle=True,  drop_last=True),
+            DataLoader(tr, batch_size=cfg["batch_size"], shuffle=True, drop_last=True),
             DataLoader(te, batch_size=cfg["batch_size"], shuffle=False),
             cfg, device,
         ).to_client()
@@ -149,33 +132,32 @@ def make_client_fn(partition_dfs: dict, cfg: dict, device):
 
 def run(cfg: dict) -> SaveMetricsStrategy:
     set_seed(cfg.get("seed", 42))
-    device = torch.device("cpu")
     print(f"\n{'='*60}\n  Experiment : {cfg['experiment_name']}")
-    print(f"  mu={cfg['mu']} | alpha={cfg['alpha']} | rounds={cfg['num_rounds']}")
+    print(f"  mu={cfg['mu']} | alpha={cfg['alpha']} | "
+          f"epochs={cfg['epochs']} | rounds={cfg['num_rounds']}")
     print(f"{'='*60}")
 
-    csv_paths   = get_all_csv_paths(cfg["base_rw"], cfg["base_arc"])
-    hf_global   = build_global_hf_dataset(csv_paths)
-    partitions = build_partitioner(
-        hf_global, cfg["num_clients"], cfg["alpha"], cfg.get("min_partition_size", 1)
+    csv_entries = get_all_csv_paths(cfg["base_rw"], cfg.get("base_arc", ""))
+    hf_global   = build_global_hf_dataset(csv_entries)
+    partitions  = build_partitioner(
+        hf_global, cfg["num_clients"], cfg["alpha"],
+        cfg.get("min_partition_size", 1)
     )
     log_partition_summary(partitions, cfg["num_clients"])
 
-    partition_dfs = {
-        cid: part.to_pandas()
-        for cid, part in partitions.items()
-    }
+    partition_dfs = {cid: part.to_pandas() for cid, part in partitions.items()}
 
     strategy = SaveMetricsStrategy(cfg["fraction_fit"], cfg["fraction_evaluate"])
 
+    has_gpu = torch.cuda.is_available()
     fl.simulation.start_simulation(
-        client_fn=make_client_fn(partition_dfs, cfg, device),
+        client_fn=make_client_fn(partition_dfs, cfg),
         num_clients=cfg["num_clients"],
         config=fl.server.ServerConfig(num_rounds=cfg["num_rounds"]),
         strategy=strategy,
         client_resources={
             "num_cpus": cfg.get("num_cpus_per_client", 1),
-            "num_gpus": 0.0,
+            "num_gpus": cfg.get("num_gpus_per_client", 0.33) if has_gpu else 0.0,
         },
         ray_init_args={"include_dashboard": False, "ignore_reinit_error": True},
     )
@@ -200,8 +182,7 @@ def save_results(strategy, cfg: dict, config_path=None) -> str:
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--config",   default="configs/base.yaml")
-    p.add_argument("--override", nargs="*", default=[], metavar="key=value",
-                   help="Override config fields: --override mu=0.05 alpha=0.1")
+    p.add_argument("--override", nargs="*", default=[], metavar="key=value")
     args = p.parse_args()
     cfg  = apply_overrides(load_config(args.config), args.override or [])
     save_results(run(cfg), cfg, args.config)

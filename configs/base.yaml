@@ -7,7 +7,7 @@ experiment_name: "baseline"
 # ─── Federation ───────────────────────────────────────────────────────────────
 num_clients: 3
 num_rounds: 100
-fraction_fit: 1.0
+fraction_fit: 0.6
 fraction_evaluate: 1.0
 
 # ─── FedProx ──────────────────────────────────────────────────────────────────
@@ -19,7 +19,7 @@ min_partition_size: 30
 
 # ─── Local training ───────────────────────────────────────────────────────────
 epochs: 5
-batch_size: 16
+batch_size: 32
 learning_rate: 0.001
 weight_decay: 0.0001
 grad_clip: 1.0

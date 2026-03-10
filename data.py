@@ -1,12 +1,12 @@
 """
 data.py
 -------
-  - CSV registry con group_id (0=room-temp, 1=40C, 2=ARC)
+  - Solo batterie RW (group 0=room-temp, 1=40C)
   - build_global_hf_dataset
-  - build_partitioner: two-level
-      * ARC (group_id=2) → client 2, fisso, invariante rispetto ad alpha
-      * RW  (group_id 0+1) → DirichletPartitioner tra client 0 e 1
-  - CapacityDataset: sliding-window sequences
+  - build_partitioner: Dirichlet su battery_id tra tutti i client
+  - CapacityDataset: predizione dei prossimi m_future valori di capacità
+      Input  X : ultimi n_past valori di capacity_Ah normalizzata, shape (n_past, 1)
+      Target y : prossimi m_future valori di capacity_Ah normalizzata, shape (m_future,)
 """
 from __future__ import annotations
 import os
@@ -108,7 +108,7 @@ def build_global_hf_dataset(csv_entries: list[dict]) -> hf_datasets.Dataset:
     if not frames:
         raise RuntimeError("Nessun CSV caricato — controlla i percorsi.")
     combined = pd.concat(frames, ignore_index=True)
-    label = {0: "room-temp", 1: "40C", 2: "ARC"}
+    label = {0: "room-temp", 1: "40C"}
     print(f"\n  Dataset globale: {len(combined):,} cicli | {combined['battery_id'].nunique()} batterie")
     for gid in sorted(combined["group_id"].unique()):
         sub = combined[combined["group_id"] == gid]
@@ -125,39 +125,31 @@ def build_partitioner(
     """
     Ritorna dict {cid: hf_datasets.Dataset}.
 
-    alpha=1.0 → Dirichlet su TUTTO il dataset (RW+ARC) tra tutti e 3 i client.
-                Mixing completo, nessuna separazione tra dataset.
-
-    alpha<1.0 → Two-level:
-                Client 2 riceve ARC intero, fisso.
-                Client 0 e 1 si dividono RW via Dirichlet(alpha).
+    alpha=1.0 → solo RW distribuito tra tutti e 3 i client via Dirichlet su battery_id.
+    alpha<1.0 → two-level: ARC fisso a client 2, RW via Dirichlet tra client 0 e 1.
     """
     df_all = hf_dataset.to_pandas()
-
-    rw_df = df_all[df_all["group_id"] != 2].reset_index(drop=True)
-    rw_hf = hf_datasets.Dataset.from_pandas(rw_df, preserve_index=False)
+    rw_df  = df_all[df_all["group_id"] != 2].reset_index(drop=True)
+    rw_hf  = hf_datasets.Dataset.from_pandas(rw_df, preserve_index=False)
 
     if alpha >= 1.0:
-        # Solo RW, tutti e 3 i client
-        rw_part = DirichletPartitioner(
+        partitioner = DirichletPartitioner(
             num_partitions=num_clients,
-            partition_by="group_id",
+            partition_by="battery_id",
             alpha=alpha,
             min_partition_size=min_partition_size,
             self_balancing=False,
         )
-        rw_part.dataset = rw_hf
-        return {cid: rw_part.load_partition(cid) for cid in range(num_clients)}
-
+        partitioner.dataset = rw_hf
+        return {cid: partitioner.load_partition(cid) for cid in range(num_clients)}
     else:
-        # Two-level: ARC fisso a client 2, RW tra client 0 e 1
-        arc_df = df_all[df_all["group_id"] == 2].reset_index(drop=True)
+        arc_df  = df_all[df_all["group_id"] == 2].reset_index(drop=True)
         rw_part = DirichletPartitioner(
             num_partitions=num_clients - 1,
-            partition_by="group_id",
+            partition_by="battery_id",
             alpha=alpha,
             min_partition_size=min_partition_size,
-            self_balancing=True,
+            self_balancing=False,
         )
         rw_part.dataset = rw_hf
         return {
@@ -179,24 +171,54 @@ def log_partition_summary(partitions: dict, num_clients: int) -> None:
 
 
 class CapacityDataset(Dataset):
-    def __init__(self, partition_df, n_past, m_future, split="train",
-                 norm_min=None, norm_max=None):
+    """
+    Predizione dei prossimi m_future valori di capacità.
+
+    Input  X : ultimi n_past valori di capacity_Ah normalizzata, shape (n_past, 1)
+    Target y : prossimi m_future valori di capacity_Ah normalizzata, shape (m_future,)
+
+    Normalizzazione: min-max per batteria sul training set.
+    """
+
+    def __init__(
+        self,
+        partition_df: pd.DataFrame,
+        n_past: int,
+        m_future: int,
+        split: str = "train",
+        norm_params: Optional[dict] = None,  # {battery_id: (min, max)}
+    ):
         df = partition_df.sort_values(["battery_id", "cycle_idx"]).reset_index(drop=True)
+
         X_all, y_all = [], []
+        self.norm_params: dict[int, tuple[float, float]] = {}
+        skipped_too_short = 0
         min_seq = n_past + m_future + 1
 
-        for _, group in df.groupby("battery_id", sort=False):
+        for bid, group in df.groupby("battery_id", sort=False):
             cap       = group["capacity_Ah"].values.astype(np.float32)
             split_idx = int(len(cap) * 0.8)
+
             if split_idx < min_seq or (len(cap) - split_idx) < min_seq:
+                skipped_too_short += 1
                 continue
-            _min = norm_min if norm_min is not None else float(cap[:split_idx].min())
-            _max = norm_max if norm_max is not None else float(cap[:split_idx].max())
+
+            if norm_params is not None and bid in norm_params:
+                _min, _max = norm_params[bid]
+            else:
+                _min = float(cap[:split_idx].min())
+                _max = float(cap[:split_idx].max())
+            self.norm_params[bid] = (_min, _max)
+
             portion  = cap[:split_idx] if split == "train" else cap[split_idx:]
             cap_norm = (portion - _min) / (_max - _min + 1e-8)
+
             for i in range(len(cap_norm) - n_past - m_future):
                 X_all.append(cap_norm[i : i + n_past])
                 y_all.append(cap_norm[i + n_past : i + n_past + m_future])
+
+        if skipped_too_short > 0:
+            print(f"  [CapacityDataset/{split}] {skipped_too_short} batterie skippate: cicli insufficienti")
 
         if not X_all:
             raise ValueError(
@@ -204,10 +226,12 @@ class CapacityDataset(Dataset):
                 f"Batterie: {df['battery_id'].nunique()} | "
                 f"Cicli: { {bid: len(g) for bid, g in df.groupby('battery_id')} }"
             )
-        self.min = norm_min
-        self.max = norm_max
-        self.X = torch.from_numpy(np.array(X_all, dtype=np.float32)).unsqueeze(-1)
-        self.y = torch.from_numpy(np.array(y_all, dtype=np.float32))
 
-    def __len__(self):  return len(self.y)
-    def __getitem__(self, idx): return self.X[idx], self.y[idx]
+        self.X = torch.from_numpy(np.array(X_all, dtype=np.float32)).unsqueeze(-1)
+        self.y = torch.from_numpy(np.array(y_all, dtype=np.float32))  # (N, m_future)
+
+    def __len__(self):
+        return len(self.y)
+
+    def __getitem__(self, idx):
+        return self.X[idx], self.y[idx]

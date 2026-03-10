@@ -11,12 +11,10 @@ def nasa_sequence_to_csv(mat_path, csv_path=None):
     raw_data = mat['data'][0][0][0][0]
     df = pd.DataFrame(raw_data)
 
-    # Flatten array MATLAB
     for col in df.columns:
         df[col] = df[col].apply(lambda x: np.array(x).flatten())
 
     # ── Segmentazione cicli ───────────────────────────────────────────────────
-    # Nuovo ciclo ogni volta che cambia il tipo di operazione
     cycle_index = 0
     df["cycle"] = 0
     for i in range(1, len(df)):
@@ -27,9 +25,7 @@ def nasa_sequence_to_csv(mat_path, csv_path=None):
     results = []
     discharge_count = 0
 
-    # ── Estrazione cicli discharge ────────────────────────────────────────────
     for c in sorted(df["cycle"].unique()):
-
         cycle = df[df["cycle"] == c]
 
         if cycle["type"].iloc[0] != "D":
@@ -44,15 +40,10 @@ def nasa_sequence_to_csv(mat_path, csv_path=None):
             print(f"  [WARN] time non monotono nel ciclo {c}, skip")
             continue
 
-        # ── flag reference discharge ──────────────────────────────────────────
-        # I reference discharge sono identificati dal campo comment.
-        # Sono scariche a corrente costante 2A fino a 3.2V, eseguite
-        # ogni ~50 cicli RW per misurare la vera capacità della batteria.
         comment      = str(cycle["comment"].iloc[0]).strip()
         if comment not in ("['discharge (random walk)']", "['reference discharge']"):
             continue
         is_reference = (comment == "['reference discharge']")
-        
 
         capacity = trapezoid(np.abs(current), time) / 3600
 
@@ -69,12 +60,59 @@ def nasa_sequence_to_csv(mat_path, csv_path=None):
             "is_reference":         bool(is_reference),
             "comment":              comment,
             "battery_id":           os.path.basename(mat_path).split(".")[0],
+            "rul":                  0,   # calcolato dopo, in cicli totali
         })
 
     final_df = pd.DataFrame(results)
 
+    # ── Calcolo RUL in cicli ──────────────────────────────────────────────────
+    # Soglia EOL per batteria = primo reference discharge * 0.70
+    # RUL[i] = (eol_cycle_index - cycle_index[i]) per tutti i cicli
+    # Se EOL non raggiunto → warning, RUL = 0 per tutti
+    ref_df = final_df[final_df["is_reference"]].copy()
+
+    if ref_df.empty:
+        print(f"  [WARN] Nessun reference discharge in {os.path.basename(mat_path)}")
+    else:
+        first_ref_capacity = 2.2
+        eol_threshold      = first_ref_capacity * 0.70
+
+        below_eol = ref_df[ref_df["capacity_Ah"] < eol_threshold]
+
+        print(f"  Cap. iniziale: {first_ref_capacity:.4f} Ah  |  "
+              f"EOL threshold: {eol_threshold:.4f} Ah")
+
+        ref_indices = final_df[final_df["is_reference"]].index
+
+        if below_eol.empty:
+            # EOL non raggiunto → stima per regressione lineare sui reference
+            x = ref_df["cycle_index"].values.astype(float)
+            y = ref_df["capacity_Ah"].values.astype(float)
+            b, a = np.polyfit(x, y, 1)   # capacity = a + b * cycle_index
+            if b >= 0:
+                # degrado non monotono: usa doppio dell'ultimo ciclo come stima conservativa
+                eol_cycle_est = int(x[-1] * 2)
+                print(f"  [WARN] Degrado non monotono (b={b:.6f}), "
+                      f"stima conservativa eol_cycle={eol_cycle_est}")
+            else:
+                eol_cycle_est = int((eol_threshold - a) / b)
+                print(f"  [STIMA] EOL non raggiunto → "
+                      f"eol_cycle stimato={eol_cycle_est} (regressione lineare)")
+            final_df.loc[ref_indices, "rul"] = (
+                eol_cycle_est - final_df.loc[ref_indices, "cycle_index"]
+            ).clip(lower=0)
+        else:
+            # EOL raggiunto → usa il ciclo reale
+            eol_cycle = int(below_eol.iloc[0]["cycle_index"])
+            final_df.loc[ref_indices, "rul"] = (
+                eol_cycle - final_df.loc[ref_indices, "cycle_index"]
+            ).clip(lower=0)
+            n_ref_eol = (final_df.loc[ref_indices, "rul"] == 0).sum()
+            print(f"  EOL al cycle_index={eol_cycle} | "
+                  f"{n_ref_eol} reference già a RUL=0")
+
     if csv_path is None:
-        csv_path = os.path.splitext(mat_path)[0] + "_selected_cycles.csv"
+        csv_path = os.path.splitext(mat_path)[0].split("_selected")[0] + "_rul.csv"
 
     final_df.to_csv(csv_path, index=False)
 
@@ -84,21 +122,12 @@ def nasa_sequence_to_csv(mat_path, csv_path=None):
     return csv_path
 
 
-# ── Conversione massiva ───────────────────────────────────────────────────────
-
 def convert_all_nasa_mat(root_dir):
-
     for root, dirs, files in os.walk(root_dir):
         for file in files:
             if file.endswith(".mat"):
-
                 mat_path = os.path.join(root, file)
-                csv_path = os.path.splitext(mat_path)[0] + "_selected_cycles.csv"
-
-                """if os.path.exists(csv_path):
-                    print(f"[SKIP] {csv_path} già esiste")
-                    continue"""
-
+                csv_path = os.path.splitext(mat_path)[0].split("_selected")[0] + "_rul.csv"
                 try:
                     print(f"[PROCESS] {mat_path}")
                     nasa_sequence_to_csv(mat_path, csv_path)
