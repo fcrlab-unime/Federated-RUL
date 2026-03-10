@@ -186,7 +186,7 @@ class CapacityDataset(Dataset):
         n_past: int,
         m_future: int,
         split: str = "train",
-        norm_params: Optional[dict] = None,  # {battery_id: (min, max)}
+        norm_params: Optional[dict] = None,
     ):
         df = partition_df.sort_values(["battery_id", "cycle_idx"]).reset_index(drop=True)
 

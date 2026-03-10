@@ -35,12 +35,14 @@ def battery_stats_from_csv(csv_path: str) -> dict | None:
     if len(df) < 2:
         return None
 
+    # RW: filtra sui soli reference discharge
     if "is_reference" in df.columns:
         ref_df = df[df["is_reference"] == True]
         if len(ref_df) < 2:
             return None
         cap = ref_df["capacity_Ah"].values.astype(float)
     else:
+        # ARC: tutti i cicli
         cap = df["capacity_Ah"].values.astype(float)
 
     split_idx = int(len(cap) * 0.8)
@@ -49,7 +51,7 @@ def battery_stats_from_csv(csv_path: str) -> dict | None:
     cap_min   = float(cap[:split_idx].min())
     cap_max   = float(cap[:split_idx].max())
     cap_range = cap_max - cap_min
-    deg_rate  = (cap[0] - cap[-1]) / len(cap)
+    deg_rate  = (cap[0] - cap[-1]) / len(cap)   # Ah/ciclo sui soli reference (RW) o tutti (ARC)
     return {"cap_range": cap_range, "deg_rate": deg_rate, "n_cycles": len(cap)}
 
 
@@ -64,30 +66,39 @@ def build_battery_stats_map(cfg: dict) -> dict[int, dict]:
     return result
 
 
-def mae_to_cycles(mae_norm: float, battery_ids: list[int],
-                  stats_map: dict[int, dict]) -> dict:
+def metric_to_cycles(metric_norm: float, battery_ids: list[int],
+                     stats_map: dict[int, dict]) -> dict:
     """
-    Converte mae_norm in cicli usando le statistiche delle batterie assegnate al client.
-    Media pesata per numero di cicli.
+    Converte una metrica normalizzata (MAE o RMSE) in cicli.
+    Per MAE  → metrica in Ah / deg_rate → cicli (interpretazione lineare).
+    Per RMSE → stessa formula, ma RMSE in spazio normalizzato viene
+               de-normalizzato e convertito allo stesso modo.
+    Restituisce media pesata per n_cycles e std tra batterie.
     """
     rows = []
     for bid in battery_ids:
         s = stats_map.get(bid)
         if s is None or s["deg_rate"] <= 0 or s["cap_range"] <= 0:
             continue
-        mae_ah     = mae_norm * s["cap_range"]
-        mae_cycles = mae_ah / s["deg_rate"]
-        rows.append({"mae_cycles": mae_cycles, "n_cycles": s["n_cycles"]})
+        metric_ah     = metric_norm * s["cap_range"]
+        metric_cycles = metric_ah / s["deg_rate"]
+        rows.append({"metric_cycles": metric_cycles, "n_cycles": s["n_cycles"]})
 
     if not rows:
-        return {"mae_cycles": float("nan"), "n_batteries": 0}
+        return {"metric_cycles": float("nan"), "metric_cycles_std": float("nan"), "n_batteries": 0}
 
     df      = pd.DataFrame(rows)
     weights = df["n_cycles"] / df["n_cycles"].sum()
     return {
-        "mae_cycles":  float((df["mae_cycles"] * weights).sum()),
-        "n_batteries": len(df),
+        "metric_cycles":     float((df["metric_cycles"] * weights).sum()),
+        "metric_cycles_std": float(df["metric_cycles"].std()),
+        "n_batteries":       len(df),
     }
+
+
+# alias per retrocompatibilità
+def mae_to_cycles(mae_norm, battery_ids, stats_map):
+    return metric_to_cycles(mae_norm, battery_ids, stats_map)
 
 
 def rebuild_partitions(cfg: dict) -> dict[int, list[int]]:
@@ -123,10 +134,12 @@ def convert_experiment(exp_dir: str, stats_map: dict) -> dict | None:
     if gm.empty or cm.empty:
         return None
 
+    # ── metriche finali ───────────────────────────────────────────────────────
     final_round     = int(gm["round"].iloc[-1])
     final_mae_norm  = float(gm["mae"].iloc[-1])
     cm_final        = cm[cm["round"] == final_round]
 
+    # ── ricostruisce il partizionamento ───────────────────────────────────────
     print(f"  Ricostruzione partizioni per {cfg.get('experiment_name','?')} "
           f"(alpha={cfg.get('alpha')}, seed={cfg.get('seed',42)})...")
     try:
@@ -136,17 +149,28 @@ def convert_experiment(exp_dir: str, stats_map: dict) -> dict | None:
         all_bids         = list(stats_map.keys())
         cid_to_batteries = {cid: all_bids for cid in range(cfg["num_clients"])}
 
-    all_bids   = [bid for bids in cid_to_batteries.values() for bid in bids]
-    global_conv = mae_to_cycles(final_mae_norm, all_bids, stats_map)
+    # ── metriche globali finali ───────────────────────────────────────────────
+    final_rmse_norm = float(gm["rmse"].iloc[-1])
+    all_bids        = [bid for bids in cid_to_batteries.values() for bid in bids]
+
+    mae_conv  = metric_to_cycles(final_mae_norm,  all_bids, stats_map)
+    rmse_conv = metric_to_cycles(final_rmse_norm, all_bids, stats_map)
 
     result = {
-        "experiment":           cfg.get("experiment_name"),
-        "final_round":          final_round,
-        "mae_norm_global":      round(final_mae_norm, 6),
-        "mae_cycles_global":    round(global_conv["mae_cycles"], 1),
-        "n_batteries_global":   global_conv["n_batteries"],
+        "experiment":              cfg.get("experiment_name"),
+        "final_round":             final_round,
+        # MAE globale
+        "mae_norm_global":         round(final_mae_norm,                  6),
+        "mae_cycles_global":       round(mae_conv["metric_cycles"],        1),
+        "mae_cycles_std_global":   round(mae_conv["metric_cycles_std"],    1),
+        # RMSE globale
+        "rmse_norm_global":        round(final_rmse_norm,                 6),
+        "rmse_cycles_global":      round(rmse_conv["metric_cycles"],       1),
+        "rmse_cycles_std_global":  round(rmse_conv["metric_cycles_std"],   1),
+        "n_batteries_global":      mae_conv["n_batteries"],
     }
 
+    # ── conversione per client ────────────────────────────────────────────────
     for cid in range(cfg["num_clients"]):
         row = cm_final[cm_final["client_id"] == str(cid)]
         if row.empty:
@@ -154,17 +178,24 @@ def convert_experiment(exp_dir: str, stats_map: dict) -> dict | None:
         if row.empty:
             continue
 
-        client_mae_norm = float(row["mae"].iloc[-1])
-        bids            = cid_to_batteries.get(cid, [])
-        conv            = mae_to_cycles(client_mae_norm, bids, stats_map)
+        client_mae_norm  = float(row["mae"].iloc[-1])
+        client_rmse_norm = float(row["rmse"].iloc[-1])
+        bids             = cid_to_batteries.get(cid, [])
 
-        result[f"mae_norm_client{cid}"]    = round(client_mae_norm, 6)
-        result[f"mae_cycles_client{cid}"]  = round(conv["mae_cycles"], 1)
-        result[f"n_batteries_client{cid}"] = conv["n_batteries"]
+        mae_c  = metric_to_cycles(client_mae_norm,  bids, stats_map)
+        rmse_c = metric_to_cycles(client_rmse_norm, bids, stats_map)
 
-        print(f"    Client {cid}: MAE_norm={client_mae_norm:.5f} → "
-              f"MAE_cycles={conv['mae_cycles']:.1f} "
-              f"({conv['n_batteries']} batterie)")
+        result[f"mae_norm_client{cid}"]        = round(client_mae_norm,             6)
+        result[f"mae_cycles_client{cid}"]      = round(mae_c["metric_cycles"],       1)
+        result[f"mae_cycles_std_client{cid}"]  = round(mae_c["metric_cycles_std"],   1)
+        result[f"rmse_norm_client{cid}"]       = round(client_rmse_norm,            6)
+        result[f"rmse_cycles_client{cid}"]     = round(rmse_c["metric_cycles"],      1)
+        result[f"rmse_cycles_std_client{cid}"] = round(rmse_c["metric_cycles_std"],  1)
+        result[f"n_batteries_client{cid}"]     = mae_c["n_batteries"]
+
+        print(f"    Client {cid}: "
+              f"MAE={client_mae_norm:.5f} → {mae_c['metric_cycles']:.1f} ± {mae_c['metric_cycles_std']:.1f} cicli | "
+              f"RMSE={client_rmse_norm:.5f} → {rmse_c['metric_cycles']:.1f} cicli")
 
     return result
 
