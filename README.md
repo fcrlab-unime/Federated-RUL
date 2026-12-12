@@ -1,47 +1,47 @@
 # Federated Learning for Battery RUL Prediction
 
-## Obiettivo
+## Objective
 
-Sviluppare un ambiente di **Federated Learning (FL)** per la predizione della **Remaining Useful Life (RUL)** di batterie agli ioni di litio, valutandone le performance in condizioni di dati **Non-IID** e con eterogeneità strutturale tra client.
+Develop a **Federated Learning (FL)** environment for predicting the **Remaining Useful Life (RUL)** of lithium-ion batteries, and evaluate its performance under **Non-IID** data conditions and with structural heterogeneity across clients.
 
-Il task è formulato come un problema di **Time Series Forecasting**: dati gli ultimi `N` valori di capacità (in Ah), il modello predice i successivi `M` valori. L'unità temporale non è il tempo ma il **ciclo di scarica** — per ogni ciclo, la capacità è calcolata come integrale della corrente nel tempo.
+The task is formulated as a **Time Series Forecasting** problem: given the last `N` capacity values (in Ah), the model predicts the next `M` values. The time unit is not time itself but the **discharge cycle**: for each cycle, capacity is computed as the integral of current over time.
 
 ---
 
 ## Dataset
 
-### NASA RW (28 batterie)
-Batterie cilindriche soggette a profili di scarica random walk.
+### NASA RW (28 batteries)
+Cylindrical batteries subjected to random walk discharge profiles.
 
-| Gruppo | Batterie | Condizione | Cicli totali | Client |
+| Group | Batteries | Condition | Total cycles | Client |
 |--------|----------|------------|-------------|--------|
-| group_id=0 | RW1–RW20 | Room temperature | ~77k | 0 e 1 |
-| group_id=1 | RW21–RW28 | 40°C | ~5k | 0 e 1 |
+| group_id=0 | RW1–RW20 | Room temperature | ~77k | 0 and 1 |
+| group_id=1 | RW21–RW28 | 40°C | ~5k | 0 and 1 |
 
-Preprocessati via `preprocess_rw.py`. I cicli di riferimento (`reference discharge`) sono identificati dal campo `comment == "reference discharge"` e usati per il calcolo della capacità.
+Preprocessed via `preprocess_rw.py`. Reference cycles (`reference discharge`) are identified by the field `comment == "reference discharge"` and used to compute capacity.
 
-### NASA ARC (32 batterie)
-Batterie con cicli di carica/scarica standard, distribuite in 6 cartelle.
+### NASA ARC (32 batteries)
+Batteries with standard charge/discharge cycles, spread across 6 folders.
 
-| Gruppo | Batterie | Cicli totali | Client |
+| Group | Batteries | Total cycles | Client |
 |--------|----------|-------------|--------|
 | group_id=2 | B0005–B0056 | ~2k | 2 |
 
-Preprocessati via `preprocess_arc.py` usando il campo `Capacity` dichiarato nei file MATLAB.
+Preprocessed via `preprocess_arc.py` using the `Capacity` field declared in the MATLAB files.
 
 ---
 
-## Architettura del progetto
+## Project structure
 
 ```
 /
-├── data.py           # Caricamento CSV, build dataset, partitioner
-├── model.py          # Architettura LSTM
-├── strategy.py       # SaveMetricsStrategy (estende FedAvg)
-├── run.py            # Singolo esperimento FL da YAML config
-├── sweep.py          # Sweep completo (9 esperimenti)
+├── data.py           # CSV loading, dataset building, partitioner
+├── model.py          # LSTM architecture
+├── strategy.py       # SaveMetricsStrategy (extends FedAvg)
+├── run.py            # Single FL experiment from YAML config
+├── sweep.py          # Full sweep (9 experiments)
 ├── configs/
-│   └── base.yaml     # Configurazione base
+│   └── base.yaml     # Base configuration
 └── results/
     ├── sweep_summary.csv
     └── <experiment_name>/
@@ -52,64 +52,64 @@ Preprocessati via `preprocess_arc.py` usando il campo `Capacity` dichiarato nei 
 
 ---
 
-## Partizionamento Non-IID
+## Non-IID partitioning
 
-Il partizionamento è gestito da `build_partitioner()` in `data.py` tramite `DirichletPartitioner` di Flower.
+Partitioning is handled by `build_partitioner()` in `data.py` using Flower's `DirichletPartitioner`.
 
-### Logica a due livelli
+### Two-level logic
 
-**alpha = 1.0** → Solo dataset RW distribuito tra tutti e 3 i client via Dirichlet. Scenario quasi-IID: tutti i client vedono mix simili di room-temp e 40°C. ARC escluso.
+**alpha = 1.0** → Only the RW dataset, distributed across all 3 clients via Dirichlet. Quasi-IID scenario: all clients see similar mixes of room-temperature and 40°C data. ARC is excluded.
 
-**alpha = 0.3 / 0.1** → Schema a due livelli:
-- **Client 2** riceve l'intero dataset ARC — fisso, invariante rispetto ad alpha
-- **Client 0 e 1** si dividono il dataset RW via Dirichlet(alpha)
-  - alpha=0.3 → dominanza moderata di un gruppo per client
-  - alpha=0.1 → client 0 ≈ solo room-temp, client 1 ≈ solo 40°C
+**alpha = 0.3 / 0.1** → Two-level scheme:
+- **Client 2** receives the entire ARC dataset (fixed, independent of alpha)
+- **Clients 0 and 1** split the RW dataset via Dirichlet(alpha)
+  - alpha=0.3 → moderate dominance of one group per client
+  - alpha=0.1 → client 0 ≈ room-temperature only, client 1 ≈ 40°C only
 
 | Alpha | Client 0 | Client 1 | Client 2 |
 |-------|----------|----------|----------|
-| 1.0 | RW (mix equilibrato) | RW (mix equilibrato) | RW (mix equilibrato) |
-| 0.3 | RW (dominanza room-temp) | RW (dominanza 40°C) | ARC (fisso) |
-| 0.1 | RW (quasi solo room-temp) | RW (quasi solo 40°C) | ARC (fisso) |
+| 1.0 | RW (balanced mix) | RW (balanced mix) | RW (balanced mix) |
+| 0.3 | RW (room-temp dominant) | RW (40°C dominant) | ARC (fixed) |
+| 0.1 | RW (almost only room-temp) | RW (almost only 40°C) | ARC (fixed) |
 
 ---
 
-## Modello
+## Model
 
-**LSTM** con architettura:
-- Input: sequenza di `n_past=10` valori di capacità normalizzata, shape `(batch, 10, 1)`
-- Hidden layers: 2 layer LSTM con `hidden_size=64`
+**LSTM** with the following architecture:
+- Input: sequence of `n_past=10` normalized capacity values, shape `(batch, 10, 1)`
+- Hidden layers: 2 LSTM layers with `hidden_size=64`
 - Dropout: 0.2
-- Output: `m_future=5` valori futuri di capacità normalizzata
+- Output: `m_future=5` future normalized capacity values
 
-La normalizzazione avviene **per batteria** sul training set (80% dei cicli), con `cap_min` e `cap_max` calcolati sui cicli di training e riusati sul test set.
+Normalization is done **per battery** on the training set (80% of cycles), with `cap_min` and `cap_max` computed on the training cycles and reused on the test set.
 
 ---
 
 ## Training
 
 ### Loss
-**Huber Loss** con `delta=0.5` — robusta agli outlier rispetto a MSE, meno sensibile al rumore di misura della capacità.
+**Huber Loss** with `delta=0.5`: more robust to outliers than MSE and less sensitive to capacity measurement noise.
 
-### Ottimizzatore
-Adam con `lr=0.001`, `weight_decay=0.0001`, gradient clipping a `1.0`.
+### Optimizer
+Adam with `lr=0.001`, `weight_decay=0.0001`, gradient clipping at `1.0`.
 
 ### FedProx
-Il termine prossimale è:
+The proximal term is:
 
 ```
 loss = huber_loss + (mu/2) * Σ ||w_k - w_global||²
 ```
 
-Con `mu=0` si riduce a FedAvg standard.
+With `mu=0` it reduces to standard FedAvg.
 
 ---
 
-## Esperimenti (sweep)
+## Experiments (sweep)
 
-9 esperimenti totali definiti in `sweep.py`:
+9 experiments in total, defined in `sweep.py`:
 
-| Esperimento | Algoritmo | Epoche locali (E) | Alpha | mu |
+| Experiment | Algorithm | Local epochs (E) | Alpha | mu |
 |------------|-----------|-------------------|-------|-----|
 | fedavg_e5_alpha1.0 | FedAvg | 5 | 1.0 | 0.0 |
 | fedavg_e5_alpha0.3 | FedAvg | 5 | 0.3 | 0.0 |
@@ -121,31 +121,31 @@ Con `mu=0` si riduce a FedAvg standard.
 | fedavg_e1_alpha0.3 | FedAvg | 1 | 0.3 | 0.0 |
 | fedavg_e1_alpha0.1 | FedAvg | 1 | 0.1 | 0.0 |
 
-Tutti i run usano `T=100` round di comunicazione e `num_clients=3`.
+All runs use `T=100` communication rounds and `num_clients=3`.
 
 ---
 
-## Configurazione (`base.yaml`)
+## Configuration (`base.yaml`)
 
 ```yaml
 seed: 42
 num_clients: 3
 num_rounds: 100
-fraction_fit: 1.0       # frazione client selezionati per training
+fraction_fit: 1.0       # fraction of clients selected for training
 fraction_evaluate: 1.0
 
-mu: 0.01                # proximal term FedProx (0.0 = FedAvg)
-alpha: 1.0              # eterogeneità Dirichlet
+mu: 0.01                # FedProx proximal term (0.0 = FedAvg)
+alpha: 1.0              # Dirichlet heterogeneity
 min_partition_size: 1
 
-epochs: 5               # epoche locali per round
+epochs: 5               # local epochs per round
 batch_size: 16
 learning_rate: 0.001
 weight_decay: 0.0001
 grad_clip: 1.0
 
-n_past: 10              # lunghezza finestra input
-m_future: 5             # orizzonte di predizione
+n_past: 10              # input window length
+m_future: 5             # prediction horizon
 
 hidden_size: 64
 num_layers: 2
@@ -159,45 +159,45 @@ num_cpus_per_client: 1
 
 ---
 
-## Utilizzo
+## Usage
 
-### Singolo esperimento
+### Single experiment
 ```bash
 python run.py --config configs/base.yaml
 python run.py --config configs/base.yaml --override mu=0.01 alpha=0.1 epochs=1
 ```
 
-### Sweep completo
+### Full sweep
 ```bash
-python sweep.py                              # tutti gli esperimenti
-python sweep.py --dry-run                    # mostra il piano senza eseguire
-python sweep.py --only fedprox_e5_alpha0.1   # singolo esperimento
-python sweep.py --resume                     # salta run già completati
+python sweep.py                              # all experiments
+python sweep.py --dry-run                    # show the plan without running
+python sweep.py --only fedprox_e5_alpha0.1   # single experiment
+python sweep.py --resume                     # skip already completed runs
 ```
 
 ---
 
 ## Output
 
-Per ogni esperimento vengono salvati:
+For each experiment the following are saved:
 
-**`global_metrics.csv`** — metriche aggregate per round:
+**`global_metrics.csv`**: aggregated metrics per round:
 ```
 round, mse, rmse, mae
 ```
 
-**`client_metrics.csv`** — metriche per client per round:
+**`client_metrics.csv`**: per-client metrics per round:
 ```
 round, client_id, mse, rmse, mae, num_samples
 ```
 
-**`config.yaml`** — copia della configurazione usata.
+**`config.yaml`**: copy of the configuration used.
 
-**`results/sweep_summary.csv`** — riepilogo finale di tutti gli esperimenti.
+**`results/sweep_summary.csv`**: final summary of all experiments.
 
 ---
 
-## Dipendenze
+## Dependencies
 
 ```
 torch
